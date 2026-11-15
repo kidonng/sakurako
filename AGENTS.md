@@ -73,7 +73,8 @@ The project follows a reactive, push-to-pull decoupled architecture built on Eff
 ├── scripts/                       # CLI scripts & offline resource downloaders
 │   ├── download-font.ts           # Downloads MiSans-Normal.ttf for Satori card rendering
 │   ├── download-danbooru-tags.ts  # Downloads & indexes Danbooru translation table SQLite
-│   └── inspect-msg.ts             # OneBot message inspection CLI utility
+│   ├── inspect-msg.ts             # OneBot message inspection CLI utility
+│   └── preview-link.ts            # CLI utility to preview link metadata & bot reply output
 ├── docs/                          # Architecture & feature documentation
 │   ├── config.md                  # Deployment, environment variables, and persistence guide
 │   └── features/                  # User-facing specs for each feature
@@ -103,6 +104,7 @@ All development tasks use Bun:
 | **Download Font** | `bun run download-font` | `bun scripts/download-font.ts`            | Fetches MiSans (`MiSans-Normal.ttf`) to `assets/fonts/` for Satori card rendering.                                            |
 | **Download Tags** | `bun run download-tags` | `bun scripts/download-danbooru-tags.ts`   | Fetches & indexes bilingual Danbooru tags database into `assets/danbooru-tags.sqlite` (~24 MB).                               |
 | **Inspect Msg**   | `bun run inspect-msg`   | `bun scripts/inspect-msg.ts <id>`         | Helper CLI to inspect raw OneBot message payloads by ID.                                                                      |
+| **Preview Link**  | `bun run preview-link`  | `bun scripts/preview-link.ts <url>`       | Helper CLI to preview how LinkPreview scrapes, filters, and formats URLs.                                                     |
 | **Prepare**       | `bun run prepare`       | `effect-tsgo patch --typescript --oxlint` | Patches TypeScript compiler and Oxlint with `@effect/tsgo` plugins.                                                           |
 
 ## Code Conventions & Common Patterns
@@ -167,6 +169,7 @@ General Effect 4 patterns follow `@node_modules/effect/AGENTS.md`. Note the repo
 - `scripts/download-font.ts`: Font setup script fetching and extracting MiSans from official CDN.
 - `scripts/download-danbooru-tags.ts`: Tag setup script fetching and indexing `tag.sqlite` into `assets/danbooru-tags.sqlite`.
 - `scripts/inspect-msg.ts`: CLI utility querying OneBot action `get_msg` to inspect message structure and JSON payloads.
+- `scripts/preview-link.ts`: CLI utility running the LinkPreview scrape, filter, and format pipeline on URLs.
 - `docs/config.md`: Configuration, deployment, and static resource setup guide.
 
 ## Runtime/Tooling Preferences

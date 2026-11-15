@@ -215,7 +215,7 @@ function isSvgUrl(url: string): boolean {
   }
 }
 
-function prepareEffectiveScrapingResults(
+export function prepareEffectiveScrapingResults(
   results: ReadonlyArray<ScrapingResult>,
   isSingle: boolean,
 ): ReadonlyArray<ScrapingResult> {
