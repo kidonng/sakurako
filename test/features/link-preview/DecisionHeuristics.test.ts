@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   isGenericIconUrl,
   isInvalidTitle,
+  isTitleRedundantInMessage,
 } from "../../../src/features/link-preview/DecisionHeuristics.ts";
 
 describe("DecisionHeuristics", () => {
@@ -80,6 +81,68 @@ describe("DecisionHeuristics", () => {
       expect(
         isGenericIconUrl("https://opengraph.githubassets.com/123/org/repo"),
       ).toBe(false);
+    });
+  });
+
+  describe("isTitleRedundantInMessage", () => {
+    it("returns true when message already contains the title verbatim (LazyCat case)", () => {
+      expect(
+        isTitleRedundantInMessage(
+          "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+          "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?\nhttps://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        ),
+      ).toBe(true);
+    });
+
+    it("matches across full-width/half-width punctuation, case, and whitespace differences", () => {
+      expect(
+        isTitleRedundantInMessage(
+          "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+          "为什么懒猫微服的内网穿透比  tailscale  更适合国内？ https://example.com/post",
+        ),
+      ).toBe(true);
+    });
+
+    it("ignores URL text when checking message containment (does not match slug or URL ID)", () => {
+      expect(
+        isTitleRedundantInMessage(
+          "DSA-6575-1",
+          "debian火速跟进\nhttps://security-tracker.debian.org/tracker/DSA-6575-1",
+        ),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage(
+          "microserver-nat-traversal",
+          "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        ),
+      ).toBe(false);
+    });
+
+    it("returns false for short titles (normalized display width < 6) to avoid accidental hits", () => {
+      expect(
+        isTitleRedundantInMessage("Go", "Go check out https://go.dev"),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage(
+          "AI",
+          "这篇关于 AI 的文章 https://example.com/a",
+        ),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage("News", "Latest News https://example.com"),
+      ).toBe(false);
+    });
+
+    it("returns false when message summarizes in another language or title is empty", () => {
+      expect(
+        isTitleRedundantInMessage(
+          "Meet the Candidates for the openSUSE Board Election 2026",
+          "openSUSE 2026 年董事会投票已开始，5 名候选人将竞争 3 个席位。https://news.opensuse.org/2026/11/19/opensuse-board-election-2026-candidates/",
+        ),
+      ).toBe(false);
+      expect(isTitleRedundantInMessage(undefined, "some message")).toBe(false);
+      expect(isTitleRedundantInMessage("   ", "some message")).toBe(false);
+      expect(isTitleRedundantInMessage("Valid Article Title", "")).toBe(false);
     });
   });
 });

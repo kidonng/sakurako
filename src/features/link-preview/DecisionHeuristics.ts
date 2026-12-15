@@ -1,3 +1,5 @@
+import stringWidth from "string-width";
+
 const INVALID_TITLE_PATTERNS = [
   /^(React App|Vite App|Create React App)$/i,
   /^(Loading(\.\.\.)?|加载中(\.\.\.)?)$/i,
@@ -31,4 +33,43 @@ export function isGenericIconUrl(url: string | undefined): boolean {
   } catch {
     return GENERIC_ICON_PATTERNS.some((pattern) => pattern.test(url));
   }
+}
+
+const MIN_REDUNDANT_TITLE_WIDTH = 6;
+const URL_PATTERN = /https?:\/\/\S+/gi;
+const EDGE_PUNCTUATION_PATTERN =
+  /^[?!.,;:'"()[\]{}—–-]+|[?!.,;:'"()[\]{}—–-]+$/g;
+
+function normalizeForContainment(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(EDGE_PUNCTUATION_PATTERN, "")
+    .trim();
+}
+
+export function isTitleRedundantInMessage(
+  title: string | undefined,
+  rawMessage: string,
+): boolean {
+  if (!title || !rawMessage) {
+    return false;
+  }
+  const normalizedTitle = normalizeForContainment(title);
+  if (
+    normalizedTitle.length === 0 ||
+    stringWidth(normalizedTitle) < MIN_REDUNDANT_TITLE_WIDTH
+  ) {
+    return false;
+  }
+  const messageWithoutUrls = rawMessage.replace(URL_PATTERN, " ");
+  const normalizedMessage = normalizeForContainment(messageWithoutUrls);
+  if (normalizedMessage.length === 0) {
+    return false;
+  }
+  return normalizedMessage.includes(normalizedTitle);
 }
