@@ -10,12 +10,17 @@ import {
   type ScrapingResult,
 } from "./LinkPreview.ts";
 import { truncate } from "../../utils/TextWidth.ts";
-import { isGenericIconUrl, isInvalidTitle } from "./DecisionHeuristics.ts";
+import {
+  isGenericIconUrl,
+  isInvalidTitle,
+  isTitleRedundantInMessage,
+} from "./DecisionHeuristics.ts";
 
 export const OPENROUTER_DECISIONS_URL =
   "https://openrouter.ai/api/alpha/decisions";
 const DEFAULT_THRESHOLD = 0.7;
-const DEFAULT_TITLE_THRESHOLD = 0.3;
+const DEFAULT_TITLE_SPECIFICITY_THRESHOLD = 0.5;
+const DEFAULT_TITLE_STANDALONE_THRESHOLD = 0.5;
 
 interface DecisionsNoulCriteria {
   readonly true: string;
@@ -87,13 +92,28 @@ class DecisionFilterError extends Schema.TaggedError<
   }
 }
 
-const makeTitleQuestion = (key: string): DecisionsNoulQuestion => ({
+const makeTitleSpecificityQuestion = (key: string): DecisionsNoulQuestion => ({
   type: "noul",
-  instructions: `Evaluate whether \`previews.${key}.title\` is a legitimate, meaningful content title rather than an unhydrated shell, loading placeholder, or generic error message.`,
+  instructions: `Evaluate whether \`previews.${key}.title\` is a genuine, page-specific title for \`previews.${key}.url\`, rather than an error/loading shell or a generic site-wide name, tagline, or container label.`,
   criteria: {
-    true: "The title represents real page content, article title, media title, or specific topic, even if short or similar to the URL.",
+    true: 'The title identifies this specific page, article, post, author feed (e.g. "various的动态"), media item, or advisory ID (e.g. "DSA-6575-1"). For a site root homepage URL, the site\'s own name or tagline is also valid.',
     false:
-      'The title is a generic site placeholder (e.g. "React App", "Home"), an unhydrated loading state, or an error shell.',
+      'The title is an unhydrated SPA shell, loading/error state (e.g. "React App", "404 Not Found", "Loading..."), OR for a deep-linked URL pointing to a specific item/article/record, the title is only a generic site-wide brand name, homepage tagline, or static container label (e.g. "Vulnerability-Lookup", "UnWall | Read Full Articles Without Paywalls", "Shared note") that reveals nothing about the specific target.',
+  },
+});
+
+const makeTitleStandaloneQuestion = (
+  key: string,
+  hasImages: boolean = false,
+): DecisionsNoulQuestion => ({
+  type: "noul",
+  instructions: hasImages
+    ? `Assuming only \`previews.${key}.title\` would be shown as a link preview (with no preview image or description), evaluate whether it provides meaningful context or readability value beyond \`previews.${key}.url\`, the user's message, and attached images in \`state\`.`
+    : `Assuming only \`previews.${key}.title\` would be shown as a link preview (with no preview image or description), evaluate whether it provides meaningful context or readability value beyond \`previews.${key}.url\` and \`user_message\`.`,
+  criteria: {
+    true: "The title adds real context or readability: for example, an editorialized headline distinct from the URL slug (even if the user summarized the topic in another language), or a formatted natural-language title noticeably easier to read than a long hyphenated or encoded URL slug.",
+    false:
+      'The title is a verbatim or near-verbatim duplicate of text already provided by the user, or a bare opaque identifier, code, or short token already plainly readable verbatim in the URL (e.g. "DSA-6575-1" from ".../DSA-6575-1") that adds neither semantic context nor readability.',
   },
 });
 
@@ -126,6 +146,7 @@ const makeSufficiencyQuestion = (key: string): DecisionsNoulQuestion => ({
 });
 
 function applyLocalHeuristics(
+  rawMessage: string,
   results: ReadonlyArray<ScrapingResult>,
 ): ReadonlyArray<ScrapingResult> {
   const isSuccess = isScrapingResult("Success");
@@ -134,6 +155,7 @@ function applyLocalHeuristics(
       return item;
     }
     const rawTitle = item.data.title;
+    const rawDescription = item.data.description;
     const rawImage = item.data.image;
     const rawFallbackImage = item.data.fallbackImage;
 
@@ -150,8 +172,19 @@ function applyLocalHeuristics(
         : undefined;
 
     const survivingTitle = hasRawTitle ? rawTitle : undefined;
+    const hasRawDescription =
+      rawDescription !== undefined && rawDescription.trim().length > 0;
 
     if (!survivingTitle && !candidateImage) {
+      return ScrapingFiltered({ url: item.data.url });
+    }
+
+    if (
+      !candidateImage &&
+      !hasRawDescription &&
+      survivingTitle &&
+      isTitleRedundantInMessage(survivingTitle, rawMessage)
+    ) {
       return ScrapingFiltered({ url: item.data.url });
     }
 
@@ -177,7 +210,7 @@ export const filterPreviewResults = Effect.fn(
   threshold: number = DEFAULT_THRESHOLD,
   userImages?: ReadonlyArray<string>,
 ) {
-  const localResults = applyLocalHeuristics(results);
+  const localResults = applyLocalHeuristics(rawMessage, results);
   const resolvedModel = model?.trim();
 
   if (!apiKey || !resolvedModel || localResults.length === 0) {
@@ -205,7 +238,9 @@ export const filterPreviewResults = Effect.fn(
     > = {};
     const questions: Record<string, DecisionsNoulQuestion> = {};
     const sufficiencyAskedKeys = new Set<string>();
-    const titleAskedKeys = new Set<string>();
+    const specificityAskedKeys = new Set<string>();
+    const standaloneAskedKeys = new Set<string>();
+    const locallyRedundantTitleKeys = new Set<string>();
 
     const hasImages = Boolean(userImages && userImages.length > 0);
     for (const entry of successEntries) {
@@ -214,6 +249,11 @@ export const filterPreviewResults = Effect.fn(
       const rawDescription = entry.data.description;
 
       const hasRawTitle = rawTitle !== undefined && rawTitle.trim().length > 0;
+      const isLocallyRedundant =
+        hasRawTitle && isTitleRedundantInMessage(rawTitle, rawMessage);
+      if (isLocallyRedundant) {
+        locallyRedundantTitleKeys.add(key);
+      }
 
       const isLongDescription =
         rawDescription !== undefined &&
@@ -230,8 +270,14 @@ export const filterPreviewResults = Effect.fn(
       };
 
       if (hasRawTitle) {
-        titleAskedKeys.add(key);
-        questions[`${key}_title_is_meaningful`] = makeTitleQuestion(key);
+        specificityAskedKeys.add(key);
+        questions[`${key}_title_is_page_specific`] =
+          makeTitleSpecificityQuestion(key);
+        if (!entry.data.image && !isLocallyRedundant) {
+          standaloneAskedKeys.add(key);
+          questions[`${key}_title_has_standalone_value`] =
+            makeTitleStandaloneQuestion(key, hasImages);
+        }
       }
 
       if (rawDescription !== undefined && rawDescription.trim().length > 0) {
@@ -310,27 +356,30 @@ export const filterPreviewResults = Effect.fn(
       const candidateImage = item.data.image;
       const candidateFallbackImage = item.data.fallbackImage;
 
-      // Title evaluation
+      // Stage 1: Title page-specificity evaluation (cascade gate)
       const hasRawTitle = rawTitle !== undefined && rawTitle.trim().length > 0;
-      let titleValid = true;
-      let titleScore: number | undefined = undefined;
-      if (hasRawTitle && titleAskedKeys.has(key)) {
-        const titleAnswer =
-          answers[`${key}_title_is_meaningful`] ?? answers[key];
-        titleScore = Predicate.isNumber(titleAnswer?.noul)
-          ? titleAnswer.noul
+      let titleSpecific = true;
+      let specificityScore: number | undefined = undefined;
+      if (hasRawTitle && specificityAskedKeys.has(key)) {
+        const specificityAnswer =
+          answers[`${key}_title_is_page_specific`] ?? answers[key];
+        specificityScore = Predicate.isNumber(specificityAnswer?.noul)
+          ? specificityAnswer.noul
           : undefined;
-        if (titleScore === undefined || titleScore < DEFAULT_TITLE_THRESHOLD) {
-          titleValid = false;
+        if (
+          specificityScore === undefined ||
+          specificityScore < DEFAULT_TITLE_SPECIFICITY_THRESHOLD
+        ) {
+          titleSpecific = false;
         }
       }
 
-      // Title cascade: if title was present and invalid, drop entire preview
-      if (hasRawTitle && !titleValid) {
+      // Title cascade: if title was present and invalid/generic shell, drop entire preview
+      if (hasRawTitle && !titleSpecific) {
         const scoreText =
-          titleScore !== undefined ? String(titleScore) : "unknown";
+          specificityScore !== undefined ? String(specificityScore) : "unknown";
         yield* Effect.logInfo(
-          `Filtered link preview for ${item.data.url} (invalid title, score: ${scoreText})`,
+          `Filtered link preview for ${item.data.url} (invalid/generic title, score: ${scoreText})`,
         );
         updated.push(ScrapingFiltered({ url: item.data.url }));
         continue;
@@ -371,7 +420,40 @@ export const filterPreviewResults = Effect.fn(
         }
       }
 
-      const survivingTitle = hasRawTitle && titleValid ? rawTitle : undefined;
+      // Stage 2: Title standalone value check (only when no image or description survives)
+      if (!candidateImage && !survivingDescription && hasRawTitle) {
+        if (locallyRedundantTitleKeys.has(key)) {
+          yield* Effect.logInfo(
+            `Filtered link preview for ${item.data.url} (redundant title in user message, no surviving image/description)`,
+          );
+          updated.push(ScrapingFiltered({ url: item.data.url }));
+          continue;
+        }
+        if (standaloneAskedKeys.has(key)) {
+          const standaloneAnswer =
+            answers[`${key}_title_has_standalone_value`] ?? answers[key];
+          const standaloneScore = Predicate.isNumber(standaloneAnswer?.noul)
+            ? standaloneAnswer.noul
+            : undefined;
+          if (
+            standaloneScore === undefined ||
+            standaloneScore < DEFAULT_TITLE_STANDALONE_THRESHOLD
+          ) {
+            const scoreText =
+              standaloneScore !== undefined
+                ? String(standaloneScore)
+                : "unknown";
+            yield* Effect.logInfo(
+              `Filtered link preview for ${item.data.url} (non-standalone title, score: ${scoreText})`,
+            );
+            updated.push(ScrapingFiltered({ url: item.data.url }));
+            continue;
+          }
+        }
+      }
+
+      const survivingTitle =
+        hasRawTitle && titleSpecific ? rawTitle : undefined;
 
       // Anchor invariant: preview must have at least surviving title or image
       if (!survivingTitle && !candidateImage) {

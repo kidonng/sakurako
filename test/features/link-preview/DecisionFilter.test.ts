@@ -338,9 +338,10 @@ describe("filterPreviewResults", () => {
       const body = extractJsonBody(req) as {
         questions: Record<string, unknown>;
       };
-      // Only one question should be generated for the one Success item
+      // Two title questions should be generated for the one title-only Success item
       expect(Object.keys(body.questions)).toEqual([
-        "preview_1_title_is_meaningful",
+        "preview_1_title_is_page_specific",
+        "preview_1_title_has_standalone_value",
       ]);
 
       return new Response(
@@ -849,7 +850,7 @@ describe("filterPreviewResults", () => {
     ).toContain("compared to `user_message`");
   });
 
-  it("cascade-fails entire preview when title score is below 0.3", async () => {
+  it("cascade-fails entire preview when page-specificity title score is below 0.5", async () => {
     let titleQuestionAsked = false;
     const results: ScrapingResult[] = [
       {
@@ -867,12 +868,12 @@ describe("filterPreviewResults", () => {
         questions?: Record<string, unknown>;
       };
       titleQuestionAsked = Boolean(
-        body.questions?.preview_0_title_is_meaningful,
+        body.questions?.preview_0_title_is_page_specific,
       );
       return new Response(
         JSON.stringify({
           answers: {
-            preview_0_title_is_meaningful: { type: "noul", noul: 0.1 },
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.35 },
             preview_0_description_has_substantive_info: {
               type: "noul",
               noul: 0.95,
@@ -917,7 +918,7 @@ describe("filterPreviewResults", () => {
       return new Response(
         JSON.stringify({
           answers: {
-            preview_0_title_is_meaningful: { type: "noul", noul: 0.85 },
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.85 },
             preview_0_description_has_substantive_info: {
               type: "noul",
               noul: 0.25,
@@ -950,7 +951,7 @@ describe("filterPreviewResults", () => {
     });
   });
 
-  it("omits description question when description is absent and preserves title and image", async () => {
+  it("omits description and standalone questions when image is present and preserves title and image", async () => {
     const captured: { questions?: Record<string, unknown> } = {};
     const results: ScrapingResult[] = [
       {
@@ -971,7 +972,7 @@ describe("filterPreviewResults", () => {
       return new Response(
         JSON.stringify({
           answers: {
-            preview_0_title_is_meaningful: { type: "noul", noul: 0.9 },
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
           },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -987,7 +988,10 @@ describe("filterPreviewResults", () => {
       ).pipe(Effect.provide(layer)),
     );
 
-    expect(captured.questions?.preview_0_title_is_meaningful).toBeDefined();
+    expect(captured.questions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(
+      captured.questions?.preview_0_title_has_standalone_value,
+    ).toBeUndefined();
     expect(
       captured.questions?.preview_0_description_has_substantive_info,
     ).toBeUndefined();
@@ -1020,7 +1024,8 @@ describe("filterPreviewResults", () => {
       return new Response(
         JSON.stringify({
           answers: {
-            preview_0_title_is_meaningful: { type: "noul", noul: 0.9 },
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
+            preview_0_title_has_standalone_value: { type: "noul", noul: 0.9 },
             preview_0_description_has_substantive_info: {
               type: "noul",
               noul: 0.85,
@@ -1091,5 +1096,408 @@ describe("filterPreviewResults", () => {
       _tag: "Filtered",
       url: "https://example.com/orphan",
     });
+  });
+
+  it("locally filters title-only card when title is verbatim in user_message (LazyCat case) without calling OpenRouter", async () => {
+    let called = false;
+    const layer = makeTestHttpClient(() => {
+      called = true;
+      return new Response("", { status: 500 });
+    });
+
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+          title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+        },
+      },
+    ];
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?\nhttps://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(called).toBe(false);
+    expect(filtered).toEqual([
+      {
+        _tag: "Filtered",
+        url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+      },
+    ]);
+  });
+
+  it("keeps title and image when title is verbatim in user_message but valid image exists, without asking standalone question", async () => {
+    const captured: { questions?: Record<string, unknown> } = {};
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+          title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+          image: "https://manateelazycat.github.io/cover.png",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient((req) => {
+      const body = extractJsonBody(req) as {
+        questions?: Record<string, unknown>;
+      };
+      captured.questions = body.questions;
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?\nhttps://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(captured.questions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(
+      captured.questions?.preview_0_title_has_standalone_value,
+    ).toBeUndefined();
+    expect(filtered[0]).toEqual({
+      _tag: "Success",
+      data: {
+        url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+        description: undefined,
+        image: "https://manateelazycat.github.io/cover.png",
+      },
+      expanded: false,
+    });
+  });
+
+  it("does not ask standalone question when valid image exists (Report URI / CoolApk / NASA case)", async () => {
+    const captured: { questions?: Record<string, unknown> } = {};
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://www.coolapk1s.com/feed/75629894",
+          title: "various的动态",
+          image: "https://image.coolapk.com/feed/guide.jpg",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient((req) => {
+      const body = extractJsonBody(req) as {
+        questions?: Record<string, unknown>;
+      };
+      captured.questions = body.questions;
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.8 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "Via 浏览器的云同步将于 2027 年 1 月 31 日停止服务。https://www.coolapk1s.com/feed/75629894",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(captured.questions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(
+      captured.questions?.preview_0_title_has_standalone_value,
+    ).toBeUndefined();
+    expect(filtered[0]).toEqual({
+      _tag: "Success",
+      data: {
+        url: "https://www.coolapk1s.com/feed/75629894",
+        title: "various的动态",
+        description: undefined,
+        image: "https://image.coolapk.com/feed/guide.jpg",
+      },
+      expanded: false,
+    });
+  });
+
+  it("filters title-only card when Q1 passes but Q2 standalone value is below 0.5 (Debian DSA-6575-1 case)", async () => {
+    const loggedMessages: Array<{ level: string; message: string }> = [];
+    const testLogger = Logger.make((options) => {
+      const msg = Array.isArray(options.message)
+        ? options.message.map(String).join(" ")
+        : String(options.message);
+      loggedMessages.push({ level: options.logLevel, message: msg });
+    });
+
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://security-tracker.debian.org/tracker/DSA-6575-1",
+          title: "DSA-6575-1",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient(() => {
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.85 },
+            preview_0_title_has_standalone_value: { type: "noul", noul: 0.2 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "debian火速跟进\nhttps://security-tracker.debian.org/tracker/DSA-6575-1",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(Layer.merge(layer, Logger.layer([testLogger])))),
+    );
+
+    expect(filtered).toEqual([
+      {
+        _tag: "Filtered",
+        url: "https://security-tracker.debian.org/tracker/DSA-6575-1",
+      },
+    ]);
+    const infoLogs = loggedMessages.filter((l) => l.level === "Info");
+    expect(infoLogs).toHaveLength(1);
+    expect(infoLogs[0]?.message).toContain("non-standalone title");
+    expect(infoLogs[0]?.message).toContain("0.2");
+  });
+
+  it("keeps title-only card when both Q1 and Q2 pass >= 0.5 (openSUSE editorialized title case)", async () => {
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://news.opensuse.org/2026/11/19/opensuse-board-election-2026-candidates/",
+          title: "Meet the Candidates for the openSUSE Board Election 2026",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient(() => {
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
+            preview_0_title_has_standalone_value: { type: "noul", noul: 0.85 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "openSUSE 2026 年董事会投票已开始 https://news.opensuse.org/2026/11/19/opensuse-board-election-2026-candidates/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(filtered[0]).toEqual({
+      _tag: "Success",
+      data: {
+        url: "https://news.opensuse.org/2026/11/19/opensuse-board-election-2026-candidates/",
+        title: "Meet the Candidates for the openSUSE Board Election 2026",
+        description: undefined,
+        image: undefined,
+      },
+      expanded: false,
+    });
+  });
+
+  it("drops verbatim-duplicate title card when accompanying promotional description is stripped by model (no image)", async () => {
+    const captured: { questions?: Record<string, unknown> } = {};
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+          title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+          description: "欢迎访问我的博客，订阅更多文章。",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient((req) => {
+      const body = extractJsonBody(req) as {
+        questions?: Record<string, unknown>;
+      };
+      captured.questions = body.questions;
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
+            preview_0_description_has_substantive_info: {
+              type: "noul",
+              noul: 0.2,
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?\nhttps://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(captured.questions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(
+      captured.questions?.preview_0_description_has_substantive_info,
+    ).toBeDefined();
+    expect(
+      captured.questions?.preview_0_title_has_standalone_value,
+    ).toBeUndefined();
+    expect(filtered).toEqual([
+      {
+        _tag: "Filtered",
+        url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+      },
+    ]);
+  });
+
+  it("keeps verbatim-duplicate title card when accompanying substantive description passes >= 0.7 (no image)", async () => {
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+          title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+          description: "详细对比了国内三大运营商 NAT 类型下的打洞成功率数据。",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient(() => {
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.9 },
+            preview_0_description_has_substantive_info: {
+              type: "noul",
+              noul: 0.9,
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?\nhttps://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(filtered[0]).toEqual({
+      _tag: "Success",
+      data: {
+        url: "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
+        title: "为什么懒猫微服的内网穿透比 Tailscale 更适合国内?",
+        description: "详细对比了国内三大运营商 NAT 类型下的打洞成功率数据。",
+        image: undefined,
+      },
+      expanded: false,
+    });
+  });
+
+  it("cascade-drops deep-link site-shell title with non-icon OG image when Q1 scores 0.35 < 0.5 (CVE / UnWall case)", async () => {
+    const loggedMessages: Array<{ level: string; message: string }> = [];
+    const testLogger = Logger.make((options) => {
+      const msg = Array.isArray(options.message)
+        ? options.message.map(String).join(" ")
+        : String(options.message);
+      loggedMessages.push({ level: options.logLevel, message: msg });
+    });
+    const captured: { questions?: Record<string, unknown> } = {};
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://unwall.app/www.newscientist.com/article/2602472-openai-solved-a-huge-problem/",
+          title: "UnWall | Read Full Articles Without Paywalls",
+          description: "Information is a right, not a privilege.",
+          image: "https://unwall.app/og-card.png",
+        },
+      },
+    ];
+
+    const layer = makeTestHttpClient((req) => {
+      const body = extractJsonBody(req) as {
+        questions?: Record<string, unknown>;
+      };
+      captured.questions = body.questions;
+      return new Response(
+        JSON.stringify({
+          answers: {
+            preview_0_title_is_page_specific: { type: "noul", noul: 0.35 },
+            preview_0_description_has_substantive_info: {
+              type: "noul",
+              noul: 0.9,
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const filtered = await Effect.runPromise(
+      filterPreviewResults(
+        "OpenAI 论文摘要 https://unwall.app/www.newscientist.com/article/2602472-openai-solved-a-huge-problem/",
+        results,
+        Redacted.make("sk-test"),
+        "~typesafe/jev-latest",
+      ).pipe(Effect.provide(Layer.merge(layer, Logger.layer([testLogger])))),
+    );
+
+    expect(captured.questions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(filtered).toEqual([
+      {
+        _tag: "Filtered",
+        url: "https://unwall.app/www.newscientist.com/article/2602472-openai-solved-a-huge-problem/",
+      },
+    ]);
+    const infoLogs = loggedMessages.filter((l) => l.level === "Info");
+    expect(infoLogs).toHaveLength(1);
+    expect(infoLogs[0]?.message).toContain("invalid/generic title");
+    expect(infoLogs[0]?.message).toContain("0.35");
   });
 });

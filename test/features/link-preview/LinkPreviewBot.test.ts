@@ -801,7 +801,7 @@ describe("handleLinkPreviewMessage", () => {
         return new Response(
           JSON.stringify({
             answers: {
-              preview_0_title_is_meaningful: { type: "noul", noul: 0.85 },
+              preview_0_title_is_page_specific: { type: "noul", noul: 0.85 },
               preview_0_description_has_substantive_info: {
                 type: "noul",
                 noul: 0.25,
