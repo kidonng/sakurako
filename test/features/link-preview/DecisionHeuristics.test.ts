@@ -112,10 +112,37 @@ describe("DecisionHeuristics", () => {
       ).toBe(false);
       expect(
         isTitleRedundantInMessage(
+          "DSA-6575-1",
+          "debian火速跟进 www.security-tracker.debian.org/tracker/DSA-6575-1",
+        ),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage(
           "microserver-nat-traversal",
           "https://manateelazycat.github.io/2026/11/19/microserver-nat-traversal/",
         ),
       ).toBe(false);
+    });
+
+    it("does not match ASCII titles inside longer English words", () => {
+      expect(
+        isTitleRedundantInMessage(
+          "Update",
+          "Updated firmware notes https://example.com/fw",
+        ),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage(
+          "Release",
+          "PreRelease build ready https://example.com/build",
+        ),
+      ).toBe(false);
+      expect(
+        isTitleRedundantInMessage(
+          "Release Notes",
+          "Check Release Notes today https://example.com/notes",
+        ),
+      ).toBe(true);
     });
 
     it("returns false for short titles (normalized display width < 6) to avoid accidental hits", () => {
