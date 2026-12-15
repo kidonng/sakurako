@@ -16,15 +16,11 @@ function isGithubAutoOgImage(rawImage?: string): boolean {
   if (!rawImage) {
     return false;
   }
-  let imageUrl: URL;
-  try {
-    imageUrl = new URL(rawImage);
-  } catch {
-    return false;
-  }
-  return (
+  const imageUrl = URL.parse(rawImage);
+  return Boolean(
+    imageUrl &&
     (imageUrl.protocol === "http:" || imageUrl.protocol === "https:") &&
-    imageUrl.hostname.toLowerCase() === GITHUB_AUTO_OG_IMAGE_HOST
+    imageUrl.hostname.toLowerCase() === GITHUB_AUTO_OG_IMAGE_HOST,
   );
 }
 

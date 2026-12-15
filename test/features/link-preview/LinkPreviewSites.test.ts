@@ -6,13 +6,13 @@ import { Effect, Layer } from "effect";
 import { DanbooruTagMatcher } from "../../../src/features/danbooru/DanbooruTagMatcher.ts";
 import { makeTestHttpClient } from "../../TestHttpClient.ts";
 import {
-  danbooruPostScraper,
   getSiteDisplayPolicy,
-  hackerNewsRules,
-  pixivRules,
   scrapeWithSiteOverride,
   siteMetascraperRules,
 } from "../../../src/features/link-preview/LinkPreviewSites.ts";
+import { danbooruPostScraper } from "../../../src/features/link-preview/sites/danbooru.ts";
+import { hackerNewsRules } from "../../../src/features/link-preview/sites/hacker-news.ts";
+import { pixivRules } from "../../../src/features/link-preview/sites/pixiv.ts";
 
 describe("LinkPreviewSites", () => {
   describe("danbooruPostScraper & scrapeWithSiteOverride", () => {
