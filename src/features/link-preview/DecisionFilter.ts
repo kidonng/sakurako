@@ -96,9 +96,9 @@ const makeTitleSpecificityQuestion = (key: string): DecisionsNoulQuestion => ({
   type: "noul",
   instructions: `Evaluate whether \`previews.${key}.title\` is a genuine, page-specific title for \`previews.${key}.url\`, rather than an error/loading shell or a generic site-wide name, tagline, or container label.`,
   criteria: {
-    true: 'The title identifies this specific page, article, post, author feed (e.g. "various的动态"), media item, or advisory ID (e.g. "DSA-6575-1"). For a site root homepage URL, the site\'s own name or tagline is also valid.',
+    true: "The title identifies this specific page, article, post, author feed, media item, or record. For a site root homepage URL, the site's own name or tagline is also valid.",
     false:
-      'The title is an unhydrated SPA shell, loading/error state (e.g. "React App", "404 Not Found", "Loading..."), OR for a deep-linked URL pointing to a specific item/article/record, the title is only a generic site-wide brand name, homepage tagline, or static container label (e.g. "Vulnerability-Lookup", "UnWall | Read Full Articles Without Paywalls", "Shared note") that reveals nothing about the specific target.',
+      "The title is an unhydrated SPA shell, loading state, or error page, OR for a deep-linked URL pointing to a specific item/article/record, the title is only a generic site-wide brand name, homepage tagline, or static container label that reveals nothing about the specific target.",
   },
 });
 
@@ -111,9 +111,9 @@ const makeTitleStandaloneQuestion = (
     ? `Assuming only \`previews.${key}.title\` would be shown as a link preview (with no preview image or description), evaluate whether it provides meaningful context or readability value beyond \`previews.${key}.url\`, the user's message, and attached images in \`state\`.`
     : `Assuming only \`previews.${key}.title\` would be shown as a link preview (with no preview image or description), evaluate whether it provides meaningful context or readability value beyond \`previews.${key}.url\` and \`user_message\`.`,
   criteria: {
-    true: "The title adds real context or readability: for example, an editorialized headline distinct from the URL slug (even if the user summarized the topic in another language), or a formatted natural-language title noticeably easier to read than a long hyphenated or encoded URL slug.",
+    true: "The title adds real context or readability: an editorialized headline distinct from the URL slug (even if the user summarized the topic in another language), or a formatted natural-language title noticeably easier to read than a long hyphenated or encoded URL slug.",
     false:
-      'The title is a verbatim or near-verbatim duplicate of text already provided by the user, or a bare opaque identifier, code, or short token already plainly readable verbatim in the URL (e.g. "DSA-6575-1" from ".../DSA-6575-1") that adds neither semantic context nor readability.',
+      "The title is a verbatim or near-verbatim duplicate of text already provided by the user, or a bare opaque identifier, code, or short token already plainly readable verbatim in the URL that adds neither semantic context nor readability.",
   },
 });
 
