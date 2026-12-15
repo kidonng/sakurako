@@ -5,6 +5,7 @@ import { HttpClient } from "effect/http";
 import { resolveDanbooruTitle } from "../danbooru/DanbooruFormatter.ts";
 import { fetchDanbooruPost } from "../danbooru/DanbooruClient.ts";
 import type { PageMetadata } from "./LinkPreview.ts";
+import { githubDisplayRules } from "./sites/github.ts";
 import type { HttpFetchError } from "../../utils/HttpClient.ts";
 
 function parseUrlSafe(rawUrl: string | URL): URL | undefined {
@@ -187,22 +188,17 @@ export interface SiteDisplayPolicy {
   readonly hideImage?: boolean;
 }
 
-interface SiteDisplayRule {
-  readonly id: string;
-  readonly match: (url: URL) => boolean;
-  readonly getPolicy: (context: {
-    readonly isSingle: boolean;
-  }) => SiteDisplayPolicy;
+interface SiteDisplayContext {
+  readonly isSingle: boolean;
+  readonly title?: string;
+  readonly image?: string;
 }
 
-const githubDisplayRule: SiteDisplayRule = {
-  id: "github",
-  match: (url) => url.hostname.toLowerCase() === "github.com",
-  getPolicy: ({ isSingle }) => ({
-    hideDescription: true,
-    hideTitle: isSingle,
-  }),
-};
+export interface SiteDisplayRule {
+  readonly id: string;
+  readonly match: (url: URL, context: SiteDisplayContext) => boolean;
+  readonly getPolicy: (context: SiteDisplayContext) => SiteDisplayPolicy;
+}
 
 const hackerNewsDisplayRule: SiteDisplayRule = {
   id: "hacker-news",
@@ -221,18 +217,20 @@ const danbooruDisplayRule: SiteDisplayRule = {
 };
 
 const siteDisplayRules: ReadonlyArray<SiteDisplayRule> = [
-  githubDisplayRule,
+  ...githubDisplayRules,
   hackerNewsDisplayRule,
   danbooruDisplayRule,
 ];
 
 export function getSiteDisplayPolicy(
   rawUrl: string | URL,
-  context: { readonly isSingle: boolean },
+  context: SiteDisplayContext,
 ): SiteDisplayPolicy | undefined {
   const url = parseUrlSafe(rawUrl);
   if (!url) {
     return undefined;
   }
-  return siteDisplayRules.find((rule) => rule.match(url))?.getPolicy(context);
+  return siteDisplayRules
+    .find((rule) => rule.match(url, context))
+    ?.getPolicy(context);
 }

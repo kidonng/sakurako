@@ -225,7 +225,11 @@ function prepareEffectiveScrapingResults(
       return result;
     }
     const item = result.data;
-    const policy = getSiteDisplayPolicy(item.url, { isSingle });
+    const policy = getSiteDisplayPolicy(item.url, {
+      isSingle,
+      title: item.title,
+      image: item.image,
+    });
 
     const title = policy?.hideTitle ? undefined : item.title;
     const description = policy?.hideDescription ? undefined : item.description;

@@ -116,6 +116,180 @@ describe("handleLinkPreviewMessage", () => {
     ]);
   });
 
+  it("replies with title (without redundant description) and image for single github.com repo with custom preview image", async () => {
+    const { item, lastReply } = createMockMessage({
+      raw_message: "https://github.com/meta/docusaurus",
+    });
+
+    const githubHtml = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta property="og:title" content="GitHub - meta/docusaurus: Easy to maintain open source documentation websites.">
+          <meta name="description" content="Easy to maintain open source documentation websites. - meta/docusaurus">
+          <meta property="og:image" content="https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968">
+        </head>
+        <body>GitHub</body>
+      </html>
+    `;
+    const mockImageBytes = new Uint8Array([4, 5, 6]);
+    const layer = makeTestHttpClient((req) => {
+      if (req.url.includes("repository-images.githubusercontent.com")) {
+        return new Response(mockImageBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        });
+      }
+      return new Response(githubHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+
+    await Effect.runPromise(
+      handleLinkPreviewMessage(item).pipe(Effect.provide(layer)),
+    );
+
+    expect(lastReply()).toEqual([
+      {
+        type: "text",
+        data: {
+          text: "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.\n",
+        },
+      },
+      {
+        type: "image",
+        data: {
+          file: "base64://" + Buffer.from(mockImageBytes).toString("base64"),
+        },
+      },
+    ]);
+  });
+
+  it("skips description question in decision model for github.com repo with custom preview image", async () => {
+    const { item, lastReply } = createMockMessage({
+      raw_message: "https://github.com/meta/docusaurus",
+    });
+
+    const configLayer = ConfigProvider.layer(
+      ConfigProvider.fromEnvRecord({
+        SNOWLUMA_WS_URL: "ws://localhost:3001",
+        SNOWLUMA_ACCESS_TOKEN: "token",
+        OPENROUTER_API_KEY: "test_key",
+        OPENROUTER_DECISION_MODEL: "~typesafe/jev-latest",
+      }),
+    );
+
+    let capturedQuestions: Record<string, unknown> | undefined;
+    const mockImageBytes = new Uint8Array([4, 5, 6]);
+    const httpLayer = makeTestHttpClient((req) => {
+      if (req.url.includes("openrouter.ai")) {
+        if (
+          req.body &&
+          typeof req.body === "object" &&
+          "body" in req.body &&
+          req.body.body instanceof Uint8Array
+        ) {
+          const parsed = JSON.parse(new TextDecoder().decode(req.body.body));
+          capturedQuestions = parsed.questions;
+        }
+        return new Response(
+          JSON.stringify({
+            answers: {
+              preview_0_title_is_page_specific: { noul: 0.95 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (req.url.includes("repository-images.githubusercontent.com")) {
+        return new Response(mockImageBytes, {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }
+      return new Response(
+        '<html><head><meta property="og:title" content="GitHub - meta/docusaurus: Easy to maintain open source documentation websites."><meta name="description" content="Easy to maintain open source documentation websites. - meta/docusaurus"><meta property="og:image" content="https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968"></head></html>',
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    });
+
+    await Effect.runPromise(
+      handleLinkPreviewMessage(item).pipe(
+        Effect.provide(Layer.merge(httpLayer, configLayer)),
+      ),
+    );
+
+    expect(capturedQuestions?.preview_0_title_is_page_specific).toBeDefined();
+    expect(
+      capturedQuestions?.preview_0_description_has_substantive_info,
+    ).toBeUndefined();
+    expect(lastReply()).toEqual([
+      {
+        type: "text",
+        data: {
+          text: "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.\n",
+        },
+      },
+      {
+        type: "image",
+        data: {
+          file: "base64://" + Buffer.from(mockImageBytes).toString("base64"),
+        },
+      },
+    ]);
+  });
+
+  it("replies with text and image for github.com PR changes tab", async () => {
+    const { item, lastReply } = createMockMessage({
+      raw_message: "https://github.com/zed-industries/zed/pull/66733/changes",
+    });
+
+    const githubHtml = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Reverse ACP options by author · Pull Request #66733</title>
+          <meta name="description" content="Changes for PR #66733">
+          <meta property="og:image" content="https://avatars.githubusercontent.com/u/2111074?s=400&v=4">
+        </head>
+        <body>GitHub</body>
+      </html>
+    `;
+    const mockImageBytes = new Uint8Array([7, 8, 9]);
+    const layer = makeTestHttpClient((req) => {
+      if (req.url.includes("avatars.githubusercontent.com")) {
+        return new Response(mockImageBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        });
+      }
+      return new Response(githubHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+
+    await Effect.runPromise(
+      handleLinkPreviewMessage(item).pipe(Effect.provide(layer)),
+    );
+
+    expect(lastReply()).toEqual([
+      {
+        type: "text",
+        data: {
+          text: "Reverse ACP options by author · Pull Request #66733\n> Changes for PR #66733\n",
+        },
+      },
+      {
+        type: "image",
+        data: {
+          file: "base64://" + Buffer.from(mockImageBytes).toString("base64"),
+        },
+      },
+    ]);
+  });
+
   it("remains silent when single github.com link image download fails with 429", async () => {
     const { item, getReplies } = createMockMessage({
       raw_message: "https://github.com/aurora0x27/simp-vmgen/",

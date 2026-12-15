@@ -315,18 +315,39 @@ describe("LinkPreviewSites", () => {
   });
 
   describe("getSiteDisplayPolicy", () => {
-    it("hides title and description for github.com when isSingle is true", () => {
+    const AUTO_OG_IMAGE =
+      "https://opengraph.githubassets.com/3064cb69/kidonng/sakurako";
+
+    it("hides title and description for exact GitHub repo/issue/PR/discussion URLs with auto-generated OG image when isSingle is true", () => {
+      const matchingUrls = [
+        "https://github.com/kidonng/sakurako",
+        "https://github.com/kidonng/sakurako/",
+        "https://GITHUB.COM/owner/repo",
+        "https://github.com/kidonng/sakurako#readme",
+        "https://github.com/zed-industries/zed/issues/123",
+        "https://github.com/zed-industries/zed/issues/123/",
+        "https://github.com/zed-industries/zed/pull/66733",
+        "https://github.com/zed-industries/zed/pull/66733/",
+        "https://github.com/oven-sh/bun/discussions/42",
+        "https://github.com/orgs/community/discussions/1",
+      ];
+
+      for (const url of matchingUrls) {
+        expect(
+          getSiteDisplayPolicy(url, {
+            isSingle: true,
+            image: AUTO_OG_IMAGE,
+          }),
+        ).toEqual({
+          hideDescription: true,
+          hideTitle: true,
+        });
+      }
+
       expect(
         getSiteDisplayPolicy("https://github.com/kidonng/sakurako", {
           isSingle: true,
-        }),
-      ).toEqual({
-        hideDescription: true,
-        hideTitle: true,
-      });
-      expect(
-        getSiteDisplayPolicy("https://GITHUB.COM/owner/repo", {
-          isSingle: true,
+          image: "https://OPENGRAPH.GITHUBASSETS.COM/hash/kidonng/sakurako",
         }),
       ).toEqual({
         hideDescription: true,
@@ -334,15 +355,151 @@ describe("LinkPreviewSites", () => {
       });
     });
 
-    it("hides description but preserves title for github.com when isSingle is false", () => {
+    it("hides description but preserves title for matching GitHub URLs with auto-generated OG image when isSingle is false", () => {
       expect(
         getSiteDisplayPolicy("https://github.com/kidonng/sakurako", {
           isSingle: false,
+          image: AUTO_OG_IMAGE,
         }),
       ).toEqual({
         hideDescription: true,
         hideTitle: false,
       });
+    });
+
+    it("returns undefined for GitHub URLs with custom, avatar, missing, or invalid preview images when title is not a repo title", () => {
+      const nonAutoImages: ReadonlyArray<string | undefined> = [
+        "https://repository-images.githubusercontent.com/51769689/98757400-4600-11ea-925f-98aafaa62d4d",
+        "https://avatars.githubusercontent.com/u/246280111?s=280&v=4",
+        "https://github.githubassets.com/assets/github-logo-55c5b9a1fe52.png",
+        undefined,
+        "",
+        "not-a-valid-url",
+      ];
+
+      for (const image of nonAutoImages) {
+        expect(
+          getSiteDisplayPolicy(
+            "https://github.com/refined-github/refined-github",
+            {
+              isSingle: true,
+              image,
+            },
+          ),
+        ).toBeUndefined();
+      }
+    });
+
+    it("hides description but preserves title for GitHub repo homepage whose title carries the repo name and description", () => {
+      const repoCases = [
+        {
+          url: "https://github.com/meta/docusaurus",
+          title:
+            "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.",
+          image:
+            "https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968",
+        },
+        {
+          url: "https://github.com/kidonng/sakurako/",
+          title: "GitHub - kidonng/sakurako",
+          image: undefined,
+        },
+        {
+          url: "https://github.com/Effect-TS/effect",
+          title: "effect-ts/effect: A fully-fledged functional effect system",
+          image:
+            "https://repository-images.githubusercontent.com/12345/custom.png",
+        },
+        {
+          url: "https://github.com/kidonng/sakurako",
+          title: "GitHub - kidonng/sakurako · GitHub",
+          image: undefined,
+        },
+      ];
+
+      for (const testCase of repoCases) {
+        expect(
+          getSiteDisplayPolicy(testCase.url, {
+            isSingle: true,
+            title: testCase.title,
+            image: testCase.image,
+          }),
+        ).toEqual({
+          hideDescription: true,
+        });
+      }
+    });
+
+    it("does not hide description for non-repo 2-segment GitHub pages or mismatched titles", () => {
+      const nonRepoCases = [
+        {
+          url: "https://github.com/features/copilot",
+          title: "GitHub Copilot · Your AI pair programmer",
+          image: "https://images.ctfassets.net/copilot.jpg",
+        },
+        {
+          url: "https://github.com/topics/typescript",
+          title: "typescript · GitHub Topics",
+          image: "https://github.githubassets.com/assets/github-logo.png",
+        },
+        {
+          url: "https://github.com/sponsors/kidonng",
+          title: "Sponsor @kidonng on GitHub Sponsors",
+          image: "https://avatars.githubusercontent.com/u/44045911?v=4",
+        },
+        {
+          url: "https://github.com/kidonng/sakurako",
+          title: "GitHub - kidonng/sakurako-bot: Other repository",
+          image: undefined,
+        },
+        {
+          url: "https://github.com/zed-industries/zed/pull/66733/changes",
+          title: "GitHub - zed-industries/zed: PR changes",
+          image: "https://avatars.githubusercontent.com/u/2111074?s=400&v=4",
+        },
+      ];
+
+      for (const testCase of nonRepoCases) {
+        expect(
+          getSiteDisplayPolicy(testCase.url, {
+            isSingle: true,
+            title: testCase.title,
+            image: testCase.image,
+          }),
+        ).toBeUndefined();
+      }
+    });
+
+    it("returns undefined for non-matching GitHub paths even when image is from opengraph.githubassets.com", () => {
+      const nonMatchingUrls = [
+        "https://github.com/",
+        "https://github.com/MorpheApp/",
+        "https://github.com/kidonng",
+        "https://github.com/kidonng/sakurako/blob/main/package.json",
+        "https://github.com/kidonng/sakurako/tree/main/src",
+        "https://github.com/kidonng/sakurako/releases",
+        "https://github.com/kidonng/sakurako/releases/tag/v1.0.0",
+        "https://github.com/kidonng/sakurako/commit/abc1234",
+        "https://github.com/kidonng/sakurako/issues",
+        "https://github.com/kidonng/sakurako/issues/new",
+        "https://github.com/kidonng/sakurako/issues/123/timeline",
+        "https://github.com/kidonng/sakurako/pulls",
+        "https://github.com/zed-industries/zed/pull/66733/changes",
+        "https://github.com/zed-industries/zed/pull/66733/files",
+        "https://github.com/zed-industries/zed/pull/66733/commits",
+        "https://github.com/zed-industries/zed/pull/66733/checks",
+        "https://github.com/oven-sh/bun/discussions",
+        "https://github.com/oven-sh/bun/discussions/categories/general",
+      ];
+
+      for (const url of nonMatchingUrls) {
+        expect(
+          getSiteDisplayPolicy(url, {
+            isSingle: true,
+            image: AUTO_OG_IMAGE,
+          }),
+        ).toBeUndefined();
+      }
     });
 
     it("hides image for news.ycombinator.com", () => {

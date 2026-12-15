@@ -249,7 +249,7 @@ describe("formatPreview", () => {
     expect(formatted?.text).toContain("2. Short");
   });
 
-  it("formats single github.com link hiding title and description when image is present", () => {
+  it("formats single github.com repo link hiding title and description when auto-generated OG image is present", () => {
     const results: ScrapingResult[] = [
       {
         _tag: "Success",
@@ -268,27 +268,124 @@ describe("formatPreview", () => {
     });
   });
 
-  it("returns null for single github.com link without image", () => {
+  it("preserves title and hides redundant description for single github.com repo link with custom social preview image", () => {
     const results: ScrapingResult[] = [
       {
         _tag: "Success",
         data: {
-          url: "https://github.com/kidonng/sakurako",
-          title: "GitHub - kidonng/sakurako",
-          description: "A QQ bot",
+          url: "https://github.com/meta/docusaurus",
+          title:
+            "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.",
+          description:
+            "Easy to maintain open source documentation websites. - meta/docusaurus",
+          image:
+            "https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968",
         },
       },
     ];
-    expect(formatPreview(results)).toBeNull();
+    const formatted = formatPreview(results);
+    expect(formatted).toEqual({
+      text: "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.",
+      image:
+        "https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968",
+    });
   });
 
-  it("formats multi-link containing github.com by hiding description but keeping title", () => {
+  it("preserves title and hides redundant description for single github.com repo link without image", () => {
     const results: ScrapingResult[] = [
       {
         _tag: "Success",
         data: {
           url: "https://github.com/kidonng/sakurako",
-          title: "GitHub - kidonng/sakurako",
+          title: "GitHub - kidonng/sakurako: A QQ bot",
+          description:
+            "A QQ bot. Contribute to kidonng/sakurako development by creating an account on GitHub.",
+        },
+      },
+    ];
+    expect(formatPreview(results)).toEqual({
+      text: "GitHub - kidonng/sakurako: A QQ bot",
+      image: undefined,
+    });
+  });
+
+  it("preserves title and description for github.com org, PR sub-tab, and file links", () => {
+    const orgResult = formatPreview([
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/MorpheApp/",
+          title: "Morphe",
+          description: "Morphe organization on GitHub",
+          image: "https://avatars.githubusercontent.com/u/246280111?s=280&v=4",
+        },
+      },
+    ]);
+    expect(orgResult).toEqual({
+      text: "Morphe\n> Morphe organization on GitHub",
+      image: "https://avatars.githubusercontent.com/u/246280111?s=280&v=4",
+    });
+
+    const prChangesResult = formatPreview([
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/zed-industries/zed/pull/66733/changes",
+          title: "Reverse ACP options by author · Pull Request #66733",
+          description: "Changes in PR #66733",
+          image: "https://avatars.githubusercontent.com/u/2111074?s=400&v=4",
+        },
+      },
+    ]);
+    expect(prChangesResult).toEqual({
+      text: "Reverse ACP options by author · Pull Request #66733\n> Changes in PR #66733",
+      image: "https://avatars.githubusercontent.com/u/2111074?s=400&v=4",
+    });
+
+    const fileResult = formatPreview([
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/kidonng/sakurako/blob/main/package.json",
+          title: "sakurako/package.json at main · kidonng/sakurako",
+          description: "A QQ bot",
+          image: "https://opengraph.githubassets.com/repo/kidonng/sakurako",
+        },
+      },
+    ]);
+    expect(fileResult).toEqual({
+      text: "sakurako/package.json at main · kidonng/sakurako\n> A QQ bot",
+      image: "https://opengraph.githubassets.com/repo/kidonng/sakurako",
+    });
+  });
+
+  it("formats single github.com PR link hiding title and description when auto-generated OG image is present", () => {
+    const formatted = formatPreview([
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/zed-industries/zed/pull/66733",
+          title: "Reverse ACP options · Pull Request #66733",
+          description: "PR description",
+          image:
+            "https://opengraph.githubassets.com/abc/zed-industries/zed/pull/66733",
+        },
+      },
+    ]);
+    expect(formatted).toEqual({
+      text: "",
+      image:
+        "https://opengraph.githubassets.com/abc/zed-industries/zed/pull/66733",
+    });
+  });
+
+  it("formats multi-link containing github.com hiding redundant repo descriptions while keeping non-repo descriptions", () => {
+    const results: ScrapingResult[] = [
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/kidonng/sakurako",
+          title: "GitHub - kidonng/sakurako: A QQ bot",
           description: "A QQ bot",
           image: "https://opengraph.githubassets.com/repo/kidonng/sakurako",
         },
@@ -296,15 +393,28 @@ describe("formatPreview", () => {
       {
         _tag: "Success",
         data: {
-          url: "https://example.com",
-          title: "Example Domain",
-          description: "Example Description",
+          url: "https://github.com/meta/docusaurus",
+          title:
+            "GitHub - meta/docusaurus: Easy to maintain open source documentation websites.",
+          description:
+            "Easy to maintain open source documentation websites. - meta/docusaurus",
+          image:
+            "https://repository-images.githubusercontent.com/94911145/64c53280-0d22-11eb-8c92-1c4f0a8a5968",
+        },
+      },
+      {
+        _tag: "Success",
+        data: {
+          url: "https://github.com/zed-industries/zed/pull/66733/changes",
+          title: "Reverse ACP options · Pull Request #66733",
+          description: "Changes in PR #66733",
+          image: "https://avatars.githubusercontent.com/u/2111074?s=400&v=4",
         },
       },
     ];
     const formatted = formatPreview(results);
     expect(formatted).toEqual({
-      text: "1. GitHub - kidonng/sakurako\n2. Example Domain\n> Example Description",
+      text: "1. GitHub - kidonng/sakurako: A QQ bot\n2. GitHub - meta/docusaurus: Easy to maintain open source documentation websites.\n3. Reverse ACP options · Pull Request #66733\n> Changes in PR #66733",
       image: "https://opengraph.githubassets.com/repo/kidonng/sakurako",
     });
   });
