@@ -171,7 +171,7 @@ General Effect 4 patterns follow `@node_modules/effect/AGENTS.md`. Note the repo
 
 ## Runtime/Tooling Preferences
 
-- **Runtime**: Pinned **Bun `1.4.4`** (managed via `mise.toml` / `mise.lock`). Node.js is **not** used for execution.
+- **Runtime**: Pinned **Bun `1.5.0`** (managed via `mise.toml` / `mise.lock`). Node.js is **not** used for execution.
 - **Package Manager**: Bun (`bun install`, `bun.lock`).
 - **Linter & Type Checker**: `oxlint` with `@effect/tsgo` type-aware linting (`oxlint-tsgolint`). TypeScript `tsc` (`7.0.2`) runs in `noEmit: true` mode purely for verification.
 - **Dependency Overrides**:
